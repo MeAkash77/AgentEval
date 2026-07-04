@@ -1,0 +1,24 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+dist/
+build/
+*.pyc
+
+# Aperant data directory
+.auto-claude/
+
+# Claude Code / BMAD
+.claude/
+_bmad/
+
+# SQLite databases (including WAL-mode sidecar files)
+*.db
+*.db-shm
+*.db-wal
+
+# Coverage
+.coverage
+coverage.json
+htmlcov/

@@ -1,0 +1,57 @@
+# AgentEval CI workflow with baseline comparison and PR comment.
+
+name: AgentEval Compare
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install agenteval
+        run: pip install agentevalkit
+
+      - name: Run evaluation suite
+        # --report writes the JSON report; the run is also stored in the SQLite DB
+        # (agenteval.db) under a generated run ID used by `agenteval compare`.
+        run: agenteval run --suite suite.yaml --agent my_agent:run --report results.json
+
+      - name: Compare with baseline
+        # compare takes positional run IDs stored in the SQLite DB — not JSON files.
+        # BASELINE_RUN_ID is a previously stored baseline run; the current run is the
+        # most recent one in the DB. Its stdout is captured for the PR comment.
+        env:
+          BASELINE_RUN_ID: ${{ vars.BASELINE_RUN_ID }}
+        run: |
+          CURRENT_RUN_ID=$(agenteval list --limit 1 | grep -Eo '^[0-9a-f]{12}' | head -1)
+          agenteval compare "$BASELINE_RUN_ID" "$CURRENT_RUN_ID" | tee comparison.txt
+
+      - name: Post PR comment
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr comment ${{ github.event.number }} \
+            --body-file comparison.txt \
+            --edit-last || \
+          gh pr comment ${{ github.event.number }} \
+            --body-file comparison.txt
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-artifacts
+          path: |
+            results.json
+            comparison.txt

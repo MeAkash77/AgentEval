@@ -1,0 +1,25 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  agenteval:
+    build: .
+    depends_on:
+      - redis
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    volumes:
+      - .:/work
+    command: ["agenteval", "run", "--suite", "suite.yaml"]
+
+  worker:
+    build: .
+    depends_on:
+      - redis
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    volumes:
+      - .:/work
+    command: ["agenteval", "worker", "--broker", "redis://redis:6379/0"]

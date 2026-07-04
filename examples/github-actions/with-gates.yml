@@ -1,0 +1,59 @@
+# AgentEval CI workflow with quality gates.
+# Fails the build if metrics regress beyond thresholds.
+
+name: AgentEval Gates
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install agenteval
+        run: pip install agentevalkit
+
+      - name: Run evaluation suite
+        # --report writes the JSON report; the run is also stored in the SQLite DB
+        # (agenteval.db) under a generated run ID used by `agenteval compare`.
+        run: agenteval run --suite suite.yaml --agent my_agent:run --report results.json
+
+      - name: Write gate policy
+        # `compare --gate` takes a single gate-policy YAML file. The valid keys come
+        # from GatePolicy: min_pass_rate, score_threshold, max_regressions,
+        # max_cost_increase_pct, max_latency_increase_pct. (There is no absolute
+        # max_latency_ms / avg_score gate.)
+        run: |
+          cat > gates.yaml <<'EOF'
+          min_pass_rate: 0.95
+          score_threshold: 0.8
+          max_regressions: 0
+          max_latency_increase_pct: 10
+          EOF
+
+      - name: Compare with gates
+        # compare takes positional run IDs stored in the SQLite DB — not JSON files.
+        # The current run must be the SECOND id: the gate applies to the last target.
+        # compare writes no JSON; it signals pass/fail via its EXIT CODE (non-zero
+        # fails the job when a gate is violated).
+        env:
+          BASELINE_RUN_ID: ${{ vars.BASELINE_RUN_ID }}
+        run: |
+          CURRENT_RUN_ID=$(agenteval list --limit 1 | grep -Eo '^[0-9a-f]{12}' | head -1)
+          agenteval compare "$BASELINE_RUN_ID" "$CURRENT_RUN_ID" --gate gates.yaml
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-artifacts
+          path: results.json
